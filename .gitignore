@@ -5,3 +5,5 @@ __pycache__/
 .vercel/
 .DS_Store
 train/india_crop.csv
+
+model/yield_model.joblib

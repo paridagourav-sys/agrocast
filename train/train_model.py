@@ -8,7 +8,9 @@ season and year. Temporal split (train ≤ 2017, test ≥ 2018) so the reported
 accuracy reflects true forward prediction, not leakage.
 
 Outputs into ../model/:
-  yield_model.joblib   — compressed model
+  forest.npz           — the trained forest exported to flat NumPy arrays, so
+                         serving needs only numpy (no scikit-learn/scipy on the
+                         serverless bundle → small + fast cold starts)
   meta.json            — category→code maps, crop lists per state/district, metrics
   history.json         — per (state|district|crop) yearly yields for charts
 """
@@ -18,7 +20,6 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-import joblib
 import numpy as np
 import pandas as pd
 from sklearn.ensemble import RandomForestRegressor
@@ -84,9 +85,38 @@ def main() -> None:
                            [round(float(v), 4) for v in model.feature_importances_]))
     print("feature importances:", importances)
 
-    joblib.dump(model, OUT / "yield_model.joblib", compress=3)
-    size_mb = (OUT / "yield_model.joblib").stat().st_size / 1e6
-    print(f"model size: {size_mb:.1f} MB")
+    # ── Export the forest to flat NumPy arrays (no sklearn needed to serve) ──
+    lefts, rights, feats, thr, vals, offsets = [], [], [], [], [], [0]
+    for est in model.estimators_:
+        t = est.tree_
+        lefts.append(t.children_left.astype(np.int32))
+        rights.append(t.children_right.astype(np.int32))
+        feats.append(t.feature.astype(np.int16))               # -2 at leaves
+        thr.append(t.threshold.astype(np.float32))
+        vals.append(t.value.reshape(-1).astype(np.float32))     # regression leaf mean
+        offsets.append(offsets[-1] + t.node_count)
+    np.savez_compressed(
+        OUT / "forest.npz",
+        left=np.concatenate(lefts), right=np.concatenate(rights),
+        feature=np.concatenate(feats), threshold=np.concatenate(thr),
+        value=np.concatenate(vals), offsets=np.asarray(offsets, dtype=np.int64))
+    size_mb = (OUT / "forest.npz").stat().st_size / 1e6
+    print(f"forest.npz size: {size_mb:.1f} MB")
+
+    # Verify the pure-NumPy forest reproduces sklearn's predictions exactly
+    from importlib import import_module
+    sys_path_added = str(OUT.parent)
+    import sys as _sys
+    if sys_path_added not in _sys.path:
+        _sys.path.insert(0, sys_path_added)
+    infer = import_module("infer")
+    infer._forest.cache_clear()
+    check = X_te[:500]
+    np_pred = np.array([infer.predict_trees(row).mean() for row in check], dtype=np.float32)
+    sk_pred = model.predict(check)
+    max_diff = float(np.max(np.abs(np_pred - sk_pred)))
+    print(f"pure-numpy vs sklearn max abs diff on 500 samples: {max_diff:.2e}")
+    assert max_diff < 1e-3, "NumPy forest diverges from sklearn — export bug"
 
     # crops actually grown per state|district (for cascading dropdowns)
     combos = (df.groupby(["State", "District"])["Crop"]

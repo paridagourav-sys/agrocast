@@ -16,7 +16,6 @@ from functools import lru_cache
 from pathlib import Path
 
 import httpx
-import joblib
 import numpy as np
 from dotenv import load_dotenv
 from fastapi import FastAPI, HTTPException
@@ -24,6 +23,8 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
+
+import infer
 
 load_dotenv()
 
@@ -46,11 +47,6 @@ def _history() -> dict:
     return json.loads((MODEL_DIR / "history.json").read_text())
 
 
-@lru_cache(maxsize=1)
-def _model():
-    return joblib.load(MODEL_DIR / "yield_model.joblib")
-
-
 class PredictRequest(BaseModel):
     state: str
     district: str
@@ -62,7 +58,7 @@ class PredictRequest(BaseModel):
 
 @app.get("/health")
 def health() -> dict:
-    return {"status": "ok", "model_loaded": (MODEL_DIR / "yield_model.joblib").exists(),
+    return {"status": "ok", "model_loaded": (MODEL_DIR / "forest.npz").exists(),
             "weather_enabled": bool(OWM_KEY)}
 
 
@@ -126,14 +122,12 @@ async def predict(req: PredictRequest) -> dict:
         raise HTTPException(400, "area_ha must be between 0 and 1,000,000")
 
     year = req.year or m["year_range"][1] + 1
-    x = np.array([[cats["state"][state], cats["district"][district],
-                   cats["crop"][crop], cats["season"][season], year]], dtype=np.float32)
+    x = np.array([cats["state"][state], cats["district"][district],
+                  cats["crop"][crop], cats["season"][season], year], dtype=np.float32)
 
-    model = _model()
-    yield_pred = float(model.predict(x)[0])
-
+    tree_preds = infer.predict_trees(x)
+    yield_pred = float(tree_preds.mean())
     # per-tree spread as an honest uncertainty band
-    tree_preds = np.array([t.predict(x)[0] for t in model.estimators_])
     lo, hi = float(np.percentile(tree_preds, 10)), float(np.percentile(tree_preds, 90))
 
     hist = _history().get(f"{state}|{district}|{crop}", [])
