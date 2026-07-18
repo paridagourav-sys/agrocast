@@ -1,0 +1,7 @@
+.env
+.venv/
+__pycache__/
+*.pyc
+.vercel/
+.DS_Store
+train/india_crop.csv

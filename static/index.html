@@ -1,0 +1,217 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>AgroCast — Crop Yield Forecasting</title>
+<style>
+  :root{
+    --bg:#f5f7f2; --card:#ffffff; --text:#1a2416; --muted:#65735c;
+    --border:#e2e8da; --accent:#3d7a2e; --accent-soft:#eaf3e4;
+    --gold:#c98a06; --shadow:0 1px 3px rgba(20,32,14,.07),0 8px 24px rgba(20,32,14,.05);
+  }
+  [data-theme="dark"]{
+    --bg:#101408; --card:#1a2114; --text:#e9efe2; --muted:#93a289;
+    --border:#2a3421; --accent:#6cbf4f; --accent-soft:#1f2f16;
+    --shadow:0 1px 3px rgba(0,0,0,.4),0 8px 24px rgba(0,0,0,.3);
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;
+    background:var(--bg);color:var(--text);min-height:100vh;transition:background .3s,color .3s}
+  .wrap{max-width:980px;margin:0 auto;padding:24px 20px 64px}
+  header{display:flex;align-items:center;justify-content:space-between;margin-bottom:22px}
+  .logo{display:flex;align-items:center;gap:10px;font-size:1.35rem;font-weight:700}
+  .logo .ico{font-size:1.5rem}
+  .logo small{font-weight:500;color:var(--muted);font-size:.8rem;display:block}
+  #themeBtn{background:var(--card);border:1px solid var(--border);border-radius:10px;
+    padding:8px 14px;cursor:pointer;color:var(--text);font-size:1rem;box-shadow:var(--shadow)}
+  .card{background:var(--card);border:1px solid var(--border);border-radius:16px;
+    padding:22px;box-shadow:var(--shadow);margin-bottom:18px}
+  .form-grid{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+  @media(max-width:640px){.form-grid{grid-template-columns:1fr}}
+  label{font-size:.8rem;font-weight:600;color:var(--muted);display:block;margin-bottom:6px;
+    text-transform:uppercase;letter-spacing:.04em}
+  input,select{width:100%;padding:12px 14px;border:1px solid var(--border);border-radius:10px;
+    background:var(--bg);color:var(--text);font-size:1rem}
+  input:focus,select:focus{outline:2px solid var(--accent);border-color:transparent}
+  .btn{grid-column:1/-1;padding:14px;border:none;border-radius:10px;background:var(--accent);
+    color:#fff;font-size:1rem;font-weight:700;cursor:pointer;transition:filter .2s}
+  .btn:hover{filter:brightness(1.08)}
+  .btn:disabled{opacity:.6;cursor:wait}
+  .error{display:none;padding:12px 16px;border-radius:10px;background:#fdecec;color:#a12633;
+    border:1px solid #f3c2c7;margin-bottom:16px;font-size:.9rem}
+  [data-theme="dark"] .error{background:#331418;color:#f0919b;border-color:#5a2229}
+
+  #results{display:none}
+  .hero-row{display:grid;grid-template-columns:1fr 1fr 1fr;gap:14px}
+  @media(max-width:640px){.hero-row{grid-template-columns:1fr}}
+  .stat{background:var(--bg);border-radius:12px;padding:16px;text-align:center}
+  .stat .v{font-size:1.7rem;font-weight:800;color:var(--accent)}
+  .stat .band{font-size:.75rem;color:var(--muted);margin-top:2px}
+  .stat .k{font-size:.72rem;color:var(--muted);text-transform:uppercase;letter-spacing:.05em;margin-top:6px}
+  .vs{font-weight:700}
+  .strip-title{font-size:.85rem;font-weight:700;color:var(--muted);margin-bottom:10px}
+  .chart-box{overflow-x:auto}
+  .w-strip{display:flex;gap:10px;flex-wrap:wrap;margin-top:12px}
+  .w-item{background:var(--bg);border-radius:10px;padding:8px 14px;font-size:.85rem;color:var(--muted)}
+  .w-item b{color:var(--text)}
+  .imp{margin-bottom:10px}
+  .imp .top{display:flex;justify-content:space-between;font-size:.85rem;margin-bottom:4px}
+  .imp .bar{height:7px;border-radius:99px;background:var(--bg);overflow:hidden}
+  .imp .bar i{display:block;height:100%;background:var(--accent);border-radius:99px;width:0;transition:width .8s ease}
+  .model-note{font-size:.82rem;color:var(--muted);line-height:1.5;margin-top:10px}
+  footer{text-align:center;color:var(--muted);font-size:.78rem;margin-top:28px;line-height:1.6}
+  .spin{display:inline-block;width:16px;height:16px;border:2px solid #fff;border-top-color:transparent;
+    border-radius:50%;animation:sp .7s linear infinite;vertical-align:-3px;margin-right:8px}
+  @keyframes sp{to{transform:rotate(360deg)}}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div class="logo"><span class="ico">🌾</span>
+      <div>AgroCast<small>Crop Yield Forecasting · trained on real Govt. of India data</small></div>
+    </div>
+    <button id="themeBtn" title="Toggle dark mode">🌙</button>
+  </header>
+
+  <div class="error" id="errBox"></div>
+
+  <div class="card">
+    <form id="predForm" class="form-grid">
+      <div><label>State</label><select id="state"></select></div>
+      <div><label>District</label><select id="district"></select></div>
+      <div><label>Crop</label><select id="crop"></select></div>
+      <div><label>Season</label><select id="season"></select></div>
+      <div style="grid-column:1/-1"><label>Area (hectares)</label>
+        <input id="area" type="number" min="0.1" step="0.1" value="10"></div>
+      <button class="btn" id="goBtn" type="submit">Forecast Yield</button>
+    </form>
+  </div>
+
+  <div id="results">
+    <div class="card">
+      <div class="strip-title" id="resTitle"></div>
+      <div class="hero-row">
+        <div class="stat"><div class="v" id="rYield">–</div><div class="band" id="rBand"></div><div class="k">Predicted yield (t/ha)</div></div>
+        <div class="stat"><div class="v" id="rProd">–</div><div class="band" id="rArea"></div><div class="k">Estimated production (t)</div></div>
+        <div class="stat"><div class="v vs" id="rVs">–</div><div class="band" id="rAvg"></div><div class="k">vs district 5-yr average</div></div>
+      </div>
+      <div class="w-strip" id="wStrip" style="display:none"></div>
+    </div>
+
+    <div class="card">
+      <div class="strip-title" id="histTitle">DISTRICT YIELD HISTORY</div>
+      <div class="chart-box" id="histChart"></div>
+    </div>
+
+    <div class="card">
+      <div class="strip-title">MODEL CARD — WHAT DRIVES THE PREDICTION</div>
+      <div id="impBars"></div>
+      <div class="model-note" id="modelNote"></div>
+    </div>
+  </div>
+
+  <footer>AgroCast · RandomForest trained on Ministry of Agriculture APY statistics (data.gov.in, 1997–2022)<br>
+  Built by Gourav Parida · honest holdout metrics shown in the model card</footer>
+</div>
+
+<script>
+const $=id=>document.getElementById(id);
+let META=null;
+
+const applyTheme=t=>{document.documentElement.dataset.theme=t;$("themeBtn").textContent=t==="dark"?"☀️":"🌙";localStorage.setItem("agrocast-theme",t)};
+applyTheme(localStorage.getItem("agrocast-theme")||(matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light"));
+$("themeBtn").onclick=()=>applyTheme(document.documentElement.dataset.theme==="dark"?"light":"dark");
+
+function fill(sel,opts,keep){
+  const el=$(sel);const old=el.value;
+  el.innerHTML=opts.map(o=>`<option>${o}</option>`).join("");
+  if(keep&&opts.includes(old))el.value=old;
+}
+function refreshDistricts(){fill("district",META.districts[$("state").value]||[]);refreshCrops();}
+function refreshCrops(){
+  const key=$("state").value+"|"+$("district").value;
+  fill("crop",META.crops_by_combo[key]||[]);refreshSeasons();
+}
+function refreshSeasons(){fill("season",META.seasons_by_crop[$("crop").value]||[]);}
+
+fetch("/api/meta").then(r=>r.json()).then(m=>{
+  META=m;fill("state",m.states);
+  $("state").value=m.states.includes("Odisha")?"Odisha":m.states[0];
+  refreshDistricts();
+  if((m.districts["Odisha"]||[]).includes("Khordha")){$("district").value="Khordha";refreshCrops();}
+  if(($("crop").options.length)&&[...$("crop").options].some(o=>o.value==="Rice")){$("crop").value="Rice";refreshSeasons();}
+  $("state").onchange=refreshDistricts;
+  $("district").onchange=refreshCrops;
+  $("crop").onchange=refreshSeasons;
+});
+
+function histSVG(hist,pred,predYear){
+  if(!hist.length)return "<div style='color:var(--muted);font-size:.9rem'>No history recorded for this district + crop.</div>";
+  const W=860,H=210,P=38;
+  const pts=hist.concat([[predYear,pred]]);
+  const ys=pts.map(p=>p[1]),xs=pts.map(p=>p[0]);
+  const xmin=Math.min(...xs),xmax=Math.max(...xs),ymin=0,ymax=Math.max(...ys)*1.15;
+  const X=x=>P+(x-xmin)/(xmax-xmin||1)*(W-2*P), Y=y=>H-P-(y-ymin)/(ymax-ymin||1)*(H-2*P);
+  const line=hist.map((p,i)=>(i?"L":"M")+X(p[0]).toFixed(1)+" "+Y(p[1]).toFixed(1)).join(" ");
+  const last=hist[hist.length-1];
+  let s=`<svg viewBox="0 0 ${W} ${H}" style="min-width:640px;width:100%">`;
+  for(let g=0;g<=4;g++){const gy=Y(ymin+(ymax-ymin)*g/4);
+    s+=`<line x1="${P}" y1="${gy}" x2="${W-P}" y2="${gy}" stroke="var(--border)" stroke-width="1"/>`;
+    s+=`<text x="${P-6}" y="${gy+4}" text-anchor="end" font-size="10" fill="var(--muted)">${(ymin+(ymax-ymin)*g/4).toFixed(1)}</text>`;}
+  s+=`<path d="${line}" fill="none" stroke="var(--accent)" stroke-width="2.5" stroke-linejoin="round"/>`;
+  hist.forEach(p=>{s+=`<circle cx="${X(p[0])}" cy="${Y(p[1])}" r="3" fill="var(--accent)"/>`});
+  s+=`<line x1="${X(last[0])}" y1="${Y(last[1])}" x2="${X(predYear)}" y2="${Y(pred)}" stroke="var(--gold)" stroke-width="2.5" stroke-dasharray="5 4"/>`;
+  s+=`<circle cx="${X(predYear)}" cy="${Y(pred)}" r="5" fill="var(--gold)"/>`;
+  s+=`<text x="${X(predYear)}" y="${Y(pred)-10}" text-anchor="end" font-size="11" font-weight="700" fill="var(--gold)">forecast ${pred.toFixed(2)}</text>`;
+  const step=Math.max(1,Math.round((xmax-xmin)/8));
+  for(let x=xmin;x<=xmax;x+=step)s+=`<text x="${X(x)}" y="${H-P+16}" text-anchor="middle" font-size="10" fill="var(--muted)">${x}</text>`;
+  return s+"</svg>";
+}
+
+$("predForm").onsubmit=async e=>{
+  e.preventDefault();$("errBox").style.display="none";
+  const btn=$("goBtn");btn.disabled=true;btn.innerHTML='<span class="spin"></span>Forecasting…';
+  try{
+    const body={state:$("state").value,district:$("district").value,crop:$("crop").value,
+      season:$("season").value,area_ha:parseFloat($("area").value)};
+    const r=await fetch("/api/predict",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});
+    const d=await r.json();
+    if(!r.ok)throw new Error(d.detail||"Prediction failed");
+    $("results").style.display="block";
+    $("resTitle").textContent=`${d.crop.toUpperCase()} · ${d.district.toUpperCase()}, ${d.state.toUpperCase()} · ${d.season.toUpperCase()} ${d.year}`;
+    $("rYield").textContent=d.yield_t_ha.toFixed(2);
+    $("rBand").textContent=`80% band: ${d.yield_band[0].toFixed(2)} – ${d.yield_band[1].toFixed(2)}`;
+    $("rProd").textContent=d.production_t.toLocaleString("en-IN");
+    $("rArea").textContent=`on ${d.area_ha} ha`;
+    if(d.vs_district_avg_pct!==null){
+      $("rVs").textContent=(d.vs_district_avg_pct>0?"+":"")+d.vs_district_avg_pct+"%";
+      $("rVs").style.color=d.vs_district_avg_pct>=0?"var(--accent)":"var(--gold)";
+      $("rAvg").textContent=`district avg ${d.district_avg_5y.toFixed(2)} t/ha`;
+    }else{$("rVs").textContent="n/a";$("rAvg").textContent="no recent district data";}
+    if(d.weather){
+      $("wStrip").style.display="flex";
+      $("wStrip").innerHTML=`<div class="w-item">📍 <b>${d.district}</b> now</div>
+        <div class="w-item">🌡️ <b>${d.weather.temperature}°C</b></div>
+        <div class="w-item">💧 <b>${d.weather.humidity}%</b> humidity</div>
+        <div class="w-item">🌧️ <b>${d.weather.rain_1h}</b> mm/h</div>
+        <div class="w-item">${d.weather.description}</div>`;
+    }else $("wStrip").style.display="none";
+    $("histTitle").textContent=`YIELD HISTORY — ${d.crop.toUpperCase()} IN ${d.district.toUpperCase()} (t/ha)`;
+    $("histChart").innerHTML=histSVG(d.history,d.yield_t_ha,d.year);
+    const imps=d.metrics.importances;
+    const label={state:"State",district:"District",crop:"Crop type",season:"Season",year:"Year"};
+    $("impBars").innerHTML=Object.entries(imps).sort((a,b)=>b[1]-a[1]).map(([k,v])=>`
+      <div class="imp"><div class="top"><span>${label[k]}</span><span>${Math.round(v*100)}%</span></div>
+      <div class="bar"><i data-w="${v*100}"></i></div></div>`).join("");
+    requestAnimationFrame(()=>requestAnimationFrame(()=>
+      document.querySelectorAll(".imp .bar i").forEach(b=>b.style.width=b.dataset.w+"%")));
+    $("modelNote").innerHTML=`RandomForest (60 trees) · trained on <b>${d.metrics.train_rows.toLocaleString("en-IN")}</b> records ≤ ${d.metrics.test_from_year-1}, evaluated on <b>${d.metrics.test_rows.toLocaleString("en-IN")}</b> unseen records ${d.metrics.test_from_year}+ · holdout <b>R² ${d.metrics.r2_holdout}</b> · <b>MAE ${d.metrics.mae_t_ha} t/ha</b> (test mean ${d.metrics.test_mean_yield} t/ha). The dashed gold line is the model's forward forecast; the band is the 10th–90th percentile of individual tree predictions.`;
+    $("results").scrollIntoView({behavior:"smooth",block:"nearest"});
+  }catch(err){$("errBox").textContent=err.message;$("errBox").style.display="block";}
+  finally{btn.disabled=false;btn.textContent="Forecast Yield";}
+};
+</script>
+</body>
+</html>
