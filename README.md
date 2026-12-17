@@ -6,11 +6,12 @@ Built by **Gourav Parida**. Concept inspired by public agri-AI demos; unlike mos
 
 ## The model (the part that matters)
 
-- **Data:** Ministry of Agriculture & Farmers Welfare district-wise APY statistics (data.gov.in), 1997–2022 — 345K raw records, **253,484 after cleaning** (tonnes-only units, valid area/production, top 25 crops, 35 states).
-- **Model:** scikit-learn RandomForestRegressor (60 trees, depth ≤ 16) predicting yield (t/ha) from state, district, crop, season, year.
-- **Honest evaluation — temporal holdout:** trained only on ≤ 2017 (226K records), evaluated on 2018+ (27K unseen records): **R² 0.917, MAE 1.09 t/ha** (test mean 5.32 t/ha). No leakage of future data into training.
+- **Data:** Ministry of Agriculture & Farmers Welfare district-wise APY statistics (data.gov.in), crop years 1997-98 to 2020-21 — 345K raw records, **253,484 after cleaning** (tonnes-only units, valid area/production, top 25 crops, 35 states).
+- **Model (v2, Dec 2026):** scikit-learn RandomForestRegressor (60 trees, depth ≤ 16) predicting yield (t/ha) from state, district, crop, season, year, plus that district+crop+season's own history: last recorded yield and 3-year average (earlier years only, ignored if older than 3 years).
+- **Honest evaluation — temporal holdout:** trained only on ≤ 2017 (226K records), evaluated on 2018+ (27K unseen records): **R² 0.935, MAE 0.98 t/ha** (test mean 5.32 t/ha); v1 without history was R² 0.917, MAE 1.09. No leakage of future data into training.
+- **Benchmark:** on test rows with history (92%), "same as last year" scores MAE 0.912 vs the model's 0.935, so the model roughly matches the simple rule there, and adds value where history is missing plus an uncertainty band. Per-crop error is shown with every forecast.
 - **Uncertainty:** the UI shows the 10th–90th percentile of individual tree predictions as an 80% band.
-- **Feature importance:** crop type 62% · season 17% · state 17% · year 3% · district 2% — shown as a model card in the UI.
+- **Feature importance (v2):** 3-year average yield 82% · crop 7% · last year's yield 6% · state 2% · year, district, season ~1% each — shown as a model card in the UI.
 
 Retrain anytime: `python train/train_model.py` (needs `train/india_crop.csv`, pandas + scikit-learn).
 

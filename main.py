@@ -1,7 +1,7 @@
 """AgroCast — crop yield forecasting on real Indian government data.
 
 FastAPI backend serving a RandomForest model trained on the Ministry of
-Agriculture's district-wise APY statistics (1997–2022, data.gov.in).
+Agriculture's district-wise APY statistics (crop years 1997-98 to 2020-21, data.gov.in).
 See train/train_model.py for the training pipeline and honest evaluation
 (temporal holdout: R² and MAE in model/meta.json).
 
@@ -122,8 +122,15 @@ async def predict(req: PredictRequest) -> dict:
         raise HTTPException(400, "area_ha must be between 0 and 1,000,000")
 
     year = req.year or m["year_range"][1] + 1
+    # v2 history features: last recorded yield and 3-year average for this
+    # district+crop+season, only if recent enough (same rule as training)
+    last_year, last_yield, avg3 = m["recent"].get(f"{state}|{district}|{crop}|{season}", [None, None, None])
+    has_history = last_year is not None and 0 < year - last_year <= m["max_gap"]
+    if not has_history:
+        last_yield = avg3 = -1.0
     x = np.array([cats["state"][state], cats["district"][district],
-                  cats["crop"][crop], cats["season"][season], year], dtype=np.float32)
+                  cats["crop"][crop], cats["season"][season], year,
+                  last_yield, avg3], dtype=np.float32)
 
     tree_preds = infer.predict_trees(x)
     yield_pred = float(tree_preds.mean())
@@ -143,6 +150,9 @@ async def predict(req: PredictRequest) -> dict:
         "production_t": round(yield_pred * req.area_ha, 1),
         "district_avg_5y": district_avg,
         "vs_district_avg_pct": vs_avg,
+        "used_history": has_history,
+        "last_yield": {"year": last_year, "t_ha": last_yield} if has_history else None,
+        "crop_mae_t_ha": m["metrics"]["mae_by_crop"].get(crop),
         "history": hist,
         "weather": await _weather(f"{district}, IN"),
         "metrics": m["metrics"],

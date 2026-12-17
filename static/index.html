@@ -112,7 +112,7 @@
     </div>
   </div>
 
-  <footer>AgroCast · RandomForest trained on Ministry of Agriculture APY statistics (data.gov.in, 1997–2022)<br>
+  <footer>AgroCast · RandomForest trained on Ministry of Agriculture APY statistics (data.gov.in, crop years 1997-98 to 2020-21)<br>
   Built by Gourav Parida · honest holdout metrics shown in the model card</footer>
 </div>
 
@@ -182,7 +182,9 @@ $("predForm").onsubmit=async e=>{
     $("results").style.display="block";
     $("resTitle").textContent=`${d.crop.toUpperCase()} · ${d.district.toUpperCase()}, ${d.state.toUpperCase()} · ${d.season.toUpperCase()} ${d.year}`;
     $("rYield").textContent=d.yield_t_ha.toFixed(2);
-    $("rBand").textContent=`80% band: ${d.yield_band[0].toFixed(2)} – ${d.yield_band[1].toFixed(2)}`;
+    $("rBand").innerHTML=`80% band: ${d.yield_band[0].toFixed(2)} – ${d.yield_band[1].toFixed(2)}`
+      +(d.crop_mae_t_ha!=null?`<br>typical error for ${d.crop}: ±${d.crop_mae_t_ha.toFixed(2)} t/ha`:"")
+      +(d.last_yield?`<br>last recorded (${d.last_yield.year}): ${d.last_yield.t_ha.toFixed(2)} t/ha`:"<br>no recent history: wider uncertainty");
     $("rProd").textContent=d.production_t.toLocaleString("en-IN");
     $("rArea").textContent=`on ${d.area_ha} ha`;
     if(d.vs_district_avg_pct!==null){
@@ -201,13 +203,13 @@ $("predForm").onsubmit=async e=>{
     $("histTitle").textContent=`YIELD HISTORY — ${d.crop.toUpperCase()} IN ${d.district.toUpperCase()} (t/ha)`;
     $("histChart").innerHTML=histSVG(d.history,d.yield_t_ha,d.year);
     const imps=d.metrics.importances;
-    const label={state:"State",district:"District",crop:"Crop type",season:"Season",year:"Year"};
+    const label={state:"State",district:"District",crop:"Crop type",season:"Season",year:"Year",last_yield:"Last year yield",avg3:"3-year average yield"};
     $("impBars").innerHTML=Object.entries(imps).sort((a,b)=>b[1]-a[1]).map(([k,v])=>`
       <div class="imp"><div class="top"><span>${label[k]}</span><span>${Math.round(v*100)}%</span></div>
       <div class="bar"><i data-w="${v*100}"></i></div></div>`).join("");
     requestAnimationFrame(()=>requestAnimationFrame(()=>
       document.querySelectorAll(".imp .bar i").forEach(b=>b.style.width=b.dataset.w+"%")));
-    $("modelNote").innerHTML=`RandomForest (60 trees) · trained on <b>${d.metrics.train_rows.toLocaleString("en-IN")}</b> records ≤ ${d.metrics.test_from_year-1}, evaluated on <b>${d.metrics.test_rows.toLocaleString("en-IN")}</b> unseen records ${d.metrics.test_from_year}+ · holdout <b>R² ${d.metrics.r2_holdout}</b> · <b>MAE ${d.metrics.mae_t_ha} t/ha</b> (test mean ${d.metrics.test_mean_yield} t/ha). The dashed gold line is the model's forward forecast; the band is the 10th–90th percentile of individual tree predictions.`;
+    $("modelNote").innerHTML=`RandomForest (60 trees) using place, crop, season, year and the district's own recent yields · trained on <b>${d.metrics.train_rows.toLocaleString("en-IN")}</b> records ≤ ${d.metrics.test_from_year-1}, evaluated on <b>${d.metrics.test_rows.toLocaleString("en-IN")}</b> unseen records ${d.metrics.test_from_year}+ · holdout <b>R² ${d.metrics.r2_holdout}</b> · <b>MAE ${d.metrics.mae_t_ha} t/ha</b> (test mean ${d.metrics.test_mean_yield} t/ha). Benchmark on rows with history: "same as last year" MAE ${d.metrics.benchmark.last_year_mae} vs model MAE ${d.metrics.benchmark.model_mae}. The dashed gold line is the model's forward forecast; the band is the 10th–90th percentile of individual tree predictions.`;
     $("results").scrollIntoView({behavior:"smooth",block:"nearest"});
   }catch(err){$("errBox").textContent=err.message;$("errBox").style.display="block";}
   finally{btn.disabled=false;btn.textContent="Forecast Yield";}

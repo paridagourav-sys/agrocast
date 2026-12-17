@@ -1,10 +1,11 @@
 """Train the AgroCast yield model on India's district-wise crop production data.
 
-Data: Ministry of Agriculture APY statistics (data.gov.in), 1997–2022 —
+Data: Ministry of Agriculture APY statistics (data.gov.in), crop years 1997-98 to 2020-21 —
 State, District, Crop, Year, Season, Area (ha), Production (tonnes), Yield (t/ha).
 
 Model: RandomForestRegressor predicting Yield from state, district, crop,
-season and year. Temporal split (train ≤ 2017, test ≥ 2018) so the reported
+season, year and (v2) that district+crop+season's own recent history:
+last year's yield and its 3-year average. Temporal split (train ≤ 2017, test ≥ 2018) so the reported
 accuracy reflects true forward prediction, not leakage.
 
 Outputs into ../model/:
@@ -51,8 +52,29 @@ def load() -> pd.DataFrame:
     return df
 
 
+KEY = ["State", "District", "Crop", "Season"]
+MAX_GAP = 3             # history older than this many years counts as unknown
+MISSING = -1.0          # what the model sees when there is no history
+
+
+def add_history(df: pd.DataFrame) -> pd.DataFrame:
+    """v2: add each district+crop+season's own past yields as features.
+
+    last_yield = yield in the most recent earlier year on record
+    avg3       = average of the last 3 earlier years on record
+    Only EARLIER years are used, so no row ever sees its own answer.
+    """
+    df = df.sort_values(KEY + ["year"]).copy()
+    grp = df.groupby(KEY)["Yield"]
+    df["last_yield"] = grp.shift(1)
+    df["avg3"] = grp.transform(lambda s: s.shift(1).rolling(3, min_periods=1).mean())
+    gap = df["year"] - df.groupby(KEY)["year"].shift(1)
+    df.loc[gap > MAX_GAP, ["last_yield", "avg3"]] = np.nan
+    return df
+
+
 def main() -> None:
-    df = load()
+    df = add_history(load())
     print(f"rows after cleaning: {len(df):,}  crops: {df['Crop'].nunique()}  "
           f"states: {df['State'].nunique()}  years: {df['year'].min()}–{df['year'].max()}")
 
@@ -62,8 +84,9 @@ def main() -> None:
         df[col + "_code"] = codes
         cats[col.lower()] = {v: i for i, v in enumerate(uniques)}
 
-    feats = ["State_code", "District_code", "Crop_code", "Season_code", "year"]
-    X, y = df[feats].to_numpy(dtype=np.float32), df["Yield"].to_numpy(dtype=np.float32)
+    feats = ["State_code", "District_code", "Crop_code", "Season_code", "year", "last_yield", "avg3"]
+    X = df[feats].fillna(MISSING).to_numpy(dtype=np.float32)
+    y = df["Yield"].to_numpy(dtype=np.float32)
 
     train_m = df["year"] < TEST_FROM_YEAR
     X_tr, y_tr = X[train_m], y[train_m]
@@ -81,7 +104,17 @@ def main() -> None:
     # relative MAE against mean yield of the test set
     print(f"holdout R²: {r2:.3f}   MAE: {mae:.3f} t/ha   mean actual: {y_te.mean():.2f} t/ha")
 
-    importances = dict(zip(["state", "district", "crop", "season", "year"],
+    # Honest benchmark: "same as last year" on test rows that have a last year
+    has = ~np.isnan(df.loc[~train_m, "last_yield"].to_numpy())
+    naive_mae = mean_absolute_error(y_te[has], df.loc[~train_m, "last_yield"].to_numpy()[has])
+    model_mae_hist = mean_absolute_error(y_te[has], pred[has])
+    print(f"rows with history: MAE model {model_mae_hist:.3f} vs naive last-year {naive_mae:.3f}")
+
+    # Typical error per crop, shown next to each forecast
+    te_df = pd.DataFrame({"crop": df.loc[~train_m, "Crop"].to_numpy(), "err": np.abs(y_te - pred)})
+    mae_by_crop = te_df.groupby("crop")["err"].mean().round(3).to_dict()
+
+    importances = dict(zip(["state", "district", "crop", "season", "year", "last_yield", "avg3"],
                            [round(float(v), 4) for v in model.feature_importances_]))
     print("feature importances:", importances)
 
@@ -137,8 +170,17 @@ def main() -> None:
             "train_rows": int(len(X_tr)), "test_rows": int(len(X_te)),
             "test_from_year": TEST_FROM_YEAR,
             "importances": importances,
+            "mae_by_crop": mae_by_crop,
+            "benchmark": {"rows_with_history_share": round(float(has.mean()), 3),
+                          "model_mae": round(float(model_mae_hist), 3),
+                          "last_year_mae": round(float(naive_mae), 3)},
         },
-        "source": "Ministry of Agriculture & Farmers Welfare APY statistics (data.gov.in), 1997–2022",
+        # latest history per district+crop+season, to build next year's features at serve time
+        "recent": {f"{r.State}|{r.District}|{r.Crop}|{r.Season}": [int(r.year), round(float(r.Yield), 3), round(float(r.avg_next), 3)]
+                   for r in (df.assign(avg_next=df.groupby(KEY)["Yield"].transform(lambda s: s.rolling(3, min_periods=1).mean()))
+                               .groupby(KEY).tail(1).itertuples(index=False))},
+        "max_gap": MAX_GAP,
+        "source": "Ministry of Agriculture & Farmers Welfare APY statistics (data.gov.in), crop years 1997-98 to 2020-21",
     }
     (OUT / "meta.json").write_text(json.dumps(meta))
     print(f"meta.json: {(OUT/'meta.json').stat().st_size/1e6:.1f} MB")
