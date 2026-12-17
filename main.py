@@ -1,7 +1,7 @@
 """AgroCast — crop yield forecasting on real Indian government data.
 
 FastAPI backend serving a RandomForest model trained on the Ministry of
-Agriculture's district-wise APY statistics (crop years 1997-98 to 2020-21, data.gov.in).
+Agriculture's district-wise APY statistics (crop years 1997-98 to 2022-23, data.gov.in + data.desagri.gov.in).
 See train/train_model.py for the training pipeline and honest evaluation
 (temporal holdout: R² and MAE in model/meta.json).
 

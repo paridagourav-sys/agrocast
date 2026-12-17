@@ -112,7 +112,7 @@
     </div>
   </div>
 
-  <footer>AgroCast · RandomForest trained on Ministry of Agriculture APY statistics (data.gov.in, crop years 1997-98 to 2020-21)<br>
+  <footer>AgroCast · RandomForest trained on Ministry of Agriculture APY statistics (data.gov.in and data.desagri.gov.in, crop years 1997-98 to 2022-23)<br>
   Built by Gourav Parida · honest holdout metrics shown in the model card</footer>
 </div>
 
@@ -147,6 +147,7 @@ fetch("/api/meta").then(r=>r.json()).then(m=>{
   $("crop").onchange=refreshSeasons;
 });
 
+const cy=y=>`${y}-${String(y+1).slice(2)}`;
 function histSVG(hist,pred,predYear){
   if(!hist.length)return "<div style='color:var(--muted);font-size:.9rem'>No history recorded for this district + crop.</div>";
   const W=860,H=210,P=38;
@@ -180,11 +181,11 @@ $("predForm").onsubmit=async e=>{
     const d=await r.json();
     if(!r.ok)throw new Error(d.detail||"Prediction failed");
     $("results").style.display="block";
-    $("resTitle").textContent=`${d.crop.toUpperCase()} · ${d.district.toUpperCase()}, ${d.state.toUpperCase()} · ${d.season.toUpperCase()} ${d.year}`;
+    $("resTitle").textContent=`${d.crop.toUpperCase()} · ${d.district.toUpperCase()}, ${d.state.toUpperCase()} · ${d.season.toUpperCase()} · CROP YEAR ${cy(d.year)}`;
     $("rYield").textContent=d.yield_t_ha.toFixed(2);
-    $("rBand").innerHTML=`80% band: ${d.yield_band[0].toFixed(2)} – ${d.yield_band[1].toFixed(2)}`
+    $("rBand").innerHTML=`Forecast for crop year ${cy(d.year)}, one season after the latest published data (${cy(d.year-1)})<br>80% band: ${d.yield_band[0].toFixed(2)} – ${d.yield_band[1].toFixed(2)}`
       +(d.crop_mae_t_ha!=null?`<br>typical error for ${d.crop}: ±${d.crop_mae_t_ha.toFixed(2)} t/ha`:"")
-      +(d.last_yield?`<br>last recorded (${d.last_yield.year}): ${d.last_yield.t_ha.toFixed(2)} t/ha`:"<br>no recent history: wider uncertainty");
+      +(d.last_yield?`<br>last recorded (${cy(d.last_yield.year)}): ${d.last_yield.t_ha.toFixed(2)} t/ha`:"<br>no recent history: wider uncertainty");
     $("rProd").textContent=d.production_t.toLocaleString("en-IN");
     $("rArea").textContent=`on ${d.area_ha} ha`;
     if(d.vs_district_avg_pct!==null){

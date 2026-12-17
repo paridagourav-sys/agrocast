@@ -6,14 +6,15 @@ Built by **Gourav Parida**. Concept inspired by public agri-AI demos; unlike mos
 
 ## The model (the part that matters)
 
-- **Data:** Ministry of Agriculture & Farmers Welfare district-wise APY statistics (data.gov.in), crop years 1997-98 to 2020-21 — 345K raw records, **253,484 after cleaning** (tonnes-only units, valid area/production, top 25 crops, 35 states).
-- **Model (v2, Dec 2026):** scikit-learn RandomForestRegressor (60 trees, depth ≤ 16) predicting yield (t/ha) from state, district, crop, season, year, plus that district+crop+season's own history: last recorded yield and 3-year average (earlier years only, ignored if older than 3 years).
-- **Honest evaluation — temporal holdout:** trained only on ≤ 2017 (226K records), evaluated on 2018+ (27K unseen records): **R² 0.935, MAE 0.98 t/ha** (test mean 5.32 t/ha); v1 without history was R² 0.917, MAE 1.09. No leakage of future data into training.
-- **Benchmark:** on test rows with history (92%), "same as last year" scores MAE 0.912 vs the model's 0.935, so the model roughly matches the simple rule there, and adds value where history is missing plus an uncertainty band. Per-crop error is shown with every forecast.
+- **Data:** Ministry of Agriculture & Farmers Welfare district-wise APY statistics, crop years 1997-98 to 2022-23: `train/india_crop.csv` (data.gov.in, 345K raw records, effectively to 2019-20) plus `train/india_crop_2020_23.csv` (2020-21 to 2022-23, exported from the [DES APY portal](https://data.desagri.gov.in/website/crops-apy-report-web) on 17 Dec 2026; overlapping years match the old file on 99% of yields; Manipur not served by the portal). District renames (e.g. Belagavi/Belgaum, Ahmednagar/Ahilyanagar) are mapped to one name so each series stays continuous. **293,651 rows after cleaning** (tonnes-only units, valid area/production, top 25 crops, 36 states/UTs).
+- **Model (v3, Dec 2026 — v2 plus 3 newer crop years):** scikit-learn RandomForestRegressor (60 trees, depth ≤ 16) predicting yield (t/ha) from state, district, crop, season, year, plus that district+crop+season's own history: last recorded yield and 3-year average (earlier years only, ignored if older than 3 years).
+- **Honest evaluation — temporal holdout:** trained only on ≤ 2020 (267K records), evaluated on the two newest crop years, 2021-22 and 2022-23 (27K unseen records): **R² 0.921, MAE 0.95 t/ha** (test mean 5.10 t/ha). Earlier versions (data to 2019-20, tested on 2018+): v2 R² 0.935 / MAE 0.98, v1 without history R² 0.917 / MAE 1.09. No leakage of future data into training.
+- **Benchmark:** on test rows with history (95%), "same as last year" scores MAE 0.914 vs the model's 0.905, so the model edges the simple rule there, and adds value where history is missing plus an uncertainty band. Per-crop error is shown with every forecast.
 - **Uncertainty:** the UI shows the 10th–90th percentile of individual tree predictions as an 80% band.
-- **Feature importance (v2):** 3-year average yield 82% · crop 7% · last year's yield 6% · state 2% · year, district, season ~1% each — shown as a model card in the UI.
+- **Forecast year:** the live forecast is for crop year 2023-24, one season after the latest published district data (2022-23). Public district data lags 2–3 years; rerun the export and `train_model.py` when a new year is published.
+- **Feature importance (v3):** 3-year average yield 84% · crop 7% · last year's yield 5% · state 2% · year, district, season ≤1% each — shown as a model card in the UI.
 
-Retrain anytime: `python train/train_model.py` (needs `train/india_crop.csv`, pandas + scikit-learn).
+Retrain anytime: `python train/train_model.py` (needs `train/india_crop.csv` and `train/india_crop_2020_23.csv`, pandas + scikit-learn).
 
 ## Stack
 

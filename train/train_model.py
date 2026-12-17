@@ -1,11 +1,13 @@
 """Train the AgroCast yield model on India's district-wise crop production data.
 
-Data: Ministry of Agriculture APY statistics (data.gov.in), crop years 1997-98 to 2020-21 —
-State, District, Crop, Year, Season, Area (ha), Production (tonnes), Yield (t/ha).
+Data: Ministry of Agriculture APY statistics — india_crop.csv (data.gov.in, crop years
+1997-98 to 2020-21) plus india_crop_2020_23.csv (data.desagri.gov.in APY reports, 2020-21 to
+2022-23; the old file held only 236 rows for 2020-21; Manipur not served by the portal) — State, District, Crop, Year, Season, Area (ha),
+Production (tonnes), Yield (t/ha).
 
 Model: RandomForestRegressor predicting Yield from state, district, crop,
 season, year and (v2) that district+crop+season's own recent history:
-last year's yield and its 3-year average. Temporal split (train ≤ 2017, test ≥ 2018) so the reported
+last year's yield and its 3-year average. Temporal split (train ≤ 2020, test 2021-22 and 2022-23) so the reported
 accuracy reflects true forward prediction, not leakage.
 
 Outputs into ../model/:
@@ -31,18 +33,48 @@ OUT = HERE.parent / "model"
 OUT.mkdir(exist_ok=True)
 
 TOP_CROPS = 25          # keep the UX focused on major crops
-TEST_FROM_YEAR = 2018   # temporal holdout
+TEST_FROM_YEAR = 2021   # temporal holdout: the two newest crop years
+
+
+# District/state renames, so one place keeps one name across years (old name -> current name)
+RENAMES = {
+    ("Karnataka", "Bagalkote"): "Bagalkot", ("Karnataka", "Belagavi"): "Belgaum",
+    ("Karnataka", "Ballari"): "Bellary", ("Karnataka", "Vijayapura"): "Bijapur",
+    ("Karnataka", "Chamarajanagara"): "Chamarajanagar", ("Karnataka", "Chikkaballapura"): "Chikballapur",
+    ("Karnataka", "Chikkamagaluru"): "Chikmagalur", ("Karnataka", "Dakshina Kannada"): "Dakshin Kannad",
+    ("Karnataka", "Kalaburagi"): "Gulbarga", ("Karnataka", "Mysuru"): "Mysore",
+    ("Karnataka", "Shivamogga"): "Shimoga", ("Karnataka", "Tumakuru"): "Tumkur",
+    ("Karnataka", "Uttara Kannada"): "Uttar Kannad", ("Karnataka", "Yadagiri"): "Yadgir",
+    ("Maharashtra", "Ahmednagar"): "Ahilyanagar", ("Maharashtra", "Aurangabad"): "Chhatrapati Sambhajinagar",
+    ("Maharashtra", "Osmanabad"): "Dharashiv",
+    ("Tamil Nadu", "Tenkasi"): "Thenkasi", ("Tamil Nadu", "Tuticorin"): "Thoothukudi",
+    ("Punjab", "Shahid Bhagat Singh Nagar"): "Nawanshahr", ("Punjab", "S"): "S.A.S Nagar",
+    ("Telangana", "Hanumakonda"): "Warangal Urban", ("Telangana", "Medchal Malkajgiri"): "Medchal",
+    ("Sikkim", "East District"): "Gangtok", ("Sikkim", "North District"): "Mangan",
+    ("Sikkim", "South District"): "Namchi", ("Sikkim", "West District"): "Geyzing",
+}
+STATE_RENAMES = {"Laddakh": "Ladakh"}
+MERGED_UT = "The Dadra & Nagar Haveli and Daman and Diu"   # portal's post-2020 name, split back
 
 
 def load() -> pd.DataFrame:
-    df = pd.read_csv(HERE / "india_crop.csv")
+    df = pd.concat([pd.read_csv(HERE / "india_crop.csv"),
+                    pd.read_csv(HERE / "india_crop_2020_23.csv")], ignore_index=True)
     df.columns = [c.strip() for c in df.columns]
     df = df[df["Production Units"] == "Tonnes"].copy()          # drop nuts/bales rows
     df["Season"] = df["Season"].str.strip()
     df["Crop"] = df["Crop"].str.strip()
     df["State"] = df["State"].str.strip()
     df["District"] = df["District"].str.strip().str.title()
+    df["State"] = df["State"].replace(STATE_RENAMES)
+    ut = df["State"] == MERGED_UT
+    df.loc[ut, "State"] = np.where(df.loc[ut, "District"] == "Dadra And Nagar Haveli",
+                                   "Dadra and Nagar Haveli", "Daman and Diu")
+    df = df[~((df["State"] == "Telangana") & df["District"].isin(
+        ["Dadra And Nagar Haveli", "Daman", "Diu", "The Dadra And Nagar Haveli And Daman And Diu"]))]
+    df["District"] = [RENAMES.get((s, d), d) for s, d in zip(df["State"], df["District"])]
     df["year"] = df["Year"].str.slice(0, 4).astype(int)
+    df = df.drop_duplicates(["State", "District", "Crop", "Season", "year"], keep="last")  # portal wins
     df = df.dropna(subset=["Area", "Production", "Yield"])
     df = df[(df["Area"] > 0) & (df["Production"] >= 0)]
     # sane yield range (t/ha); sugarcane legitimately reaches ~100
@@ -180,7 +212,7 @@ def main() -> None:
                    for r in (df.assign(avg_next=df.groupby(KEY)["Yield"].transform(lambda s: s.rolling(3, min_periods=1).mean()))
                                .groupby(KEY).tail(1).itertuples(index=False))},
         "max_gap": MAX_GAP,
-        "source": "Ministry of Agriculture & Farmers Welfare APY statistics (data.gov.in), crop years 1997-98 to 2020-21",
+        "source": "Ministry of Agriculture & Farmers Welfare APY statistics (data.gov.in; data.desagri.gov.in for 2020-21 to 2022-23), crop years 1997-98 to 2022-23",
     }
     (OUT / "meta.json").write_text(json.dumps(meta))
     print(f"meta.json: {(OUT/'meta.json').stat().st_size/1e6:.1f} MB")
